@@ -10,7 +10,7 @@ async function test(name, url, body){
   try {
     const res = await fetch(url, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)} : {});
     const txt = await res.text();
-    log(name + ': HTTP ' + res.status + ' in ' + ((Date.now()-t0)/1000).toFixed(1) + 's :: ' + txt.slice(0,200));
+    log(name + ': HTTP ' + res.status + ' in ' + ((Date.now()-t0)/1000).toFixed(1) + 's size=' + txt.length + ' :: ' + txt.slice(0,200));
   } catch(e) {
     log(name + ': FETCH-ERROR in ' + ((Date.now()-t0)/1000).toFixed(1) + 's :: ' + e.name + ': ' + e.message);
   }
@@ -19,26 +19,26 @@ async function test(name, url, body){
   const whale = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
   const gb = {jsonrpc:'2.0', id:1, method:'getBalance', params:[whale]};
   const gh = {jsonrpc:'2.0', id:1, method:'getHealth', params:[]};
+  const taSPL = {jsonrpc:'2.0', id:1, method:'getTokenAccountsByOwner', params:[whale, {programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'}, {encoding:'jsonParsed'}]};
+  const ta22 = {jsonrpc:'2.0', id:1, method:'getTokenAccountsByOwner', params:[whale, {programId:'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'}, {encoding:'jsonParsed'}]};
   await test('A GET worker', 'https://soltrack-rpc.ferimarliadi9.workers.dev/');
   await test('B POST worker getHealth', 'https://soltrack-rpc.ferimarliadi9.workers.dev/', gh);
   await test('C POST worker getBalance', 'https://soltrack-rpc.ferimarliadi9.workers.dev/', gb);
   await test('D POST publicnode getBalance', 'https://solana-rpc.publicnode.com', gb);
   await test('E POST mainnet-beta getBalance', 'https://api.mainnet-beta.solana.com/', gb);
-
-  await test('F POST worker tokenAccounts SPL', 'https://soltrack-rpc.ferimarliadi9.workers.dev/', {jsonrpc:'2.0', id:1, method:'getParsedTokenAccountsByOwner', params:[whale, {programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'}]});
+  await test('F POST worker tokenAccounts SPL', 'https://soltrack-rpc.ferimarliadi9.workers.dev/', taSPL);
   const tG = Date.now();
   try {
     const calls = [
-      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(gb)}).then(r=>r.text().then(t=>[r.status,t.length])) ,
-      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({jsonrpc:'2.0', id:1, method:'getParsedTokenAccountsByOwner', params:[whale, {programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'}]})}).then(r=>r.text().then(t=>[r.status,t.length])),
-      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({jsonrpc:'2.0', id:1, method:'getParsedTokenAccountsByOwner', params:[whale, {programId:'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'}]})}).then(r=>r.text().then(t=>[r.status,t.length]))
+      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(gb)}).then(r=>r.text().then(t=>[r.status,t.length])),
+      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(taSPL)}).then(r=>r.text().then(t=>[r.status,t.length])),
+      fetch('https://soltrack-rpc.ferimarliadi9.workers.dev/', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(ta22)}).then(r=>r.text().then(t=>[r.status,t.length]))
     ];
     const res = await Promise.all(calls);
     log('G app-pattern 3 parallel via worker: OK in ' + ((Date.now()-tG)/1000).toFixed(1) + 's :: ' + JSON.stringify(res));
   } catch(e) {
     log('G app-pattern 3 parallel via worker: FETCH-ERROR in ' + ((Date.now()-tG)/1000).toFixed(1) + 's :: ' + e.name + ': ' + e.message);
   }
-
   log('DONE');
 })();
 </script></body></html>
