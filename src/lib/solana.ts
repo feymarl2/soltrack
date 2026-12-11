@@ -46,7 +46,7 @@ const RPC_ENDPOINTS = [
 // Build marker — bump on every deploy so a phone retest can prove which
 // bundle actually loaded (footer shows it). 2026-12-11 v4.1: Worker-first +
 // per-attempt timeout + split balance/token loading.
-export const BUILD_ID = 'v4.2-worker-first+timeout+split+token-err';
+export const BUILD_ID = 'v4.3-raw-fetch-token';
 
 const RPC_ATTEMPTS_PER_ENDPOINT = 3;
 const RPC_RETRY_DELAY_MS = 1500;
@@ -103,6 +103,76 @@ export interface Portfolio {
   // (v4.2 diagnostic): shown in the banner so a phone retest can prove
   // WHICH endpoint failed and how (429? timeout? 403?).
   tokenAccountsError?: string;
+}
+
+type ParsedTokenAccounts = Awaited<
+  ReturnType<Connection['getParsedTokenAccountsByOwner']>
+>;
+
+// v4.3: the token-account lists go through raw fetch, NOT web3.js.
+// Proven 2026-12-11: raw fetch from bosqu's phone loads the whale token
+// lists every time (diag F/G: 0.4–0.5s), while the same call through a
+// web3.js Connection fails with "Failed to fetch" 5/5 times on the phone
+// (22:20, 22:26, 22:29, 23:12, 23:20 WIB) — same phone, minutes apart.
+// web3.js works from the VM, so its transport is the suspect on this
+// phone browser. Raw fetch sends the identical JSON-RPC body and returns
+// the identical result shape, so the parsing code below is unchanged.
+async function fetchTokenAccountsRaw(
+  endpoint: string,
+  owner: PublicKey,
+  programId: PublicKey,
+): Promise<ParsedTokenAccounts> {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'getTokenAccountsByOwner',
+      params: [
+        owner.toBase58(),
+        { programId: programId.toBase58() },
+        { encoding: 'jsonParsed' },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${shortEndpoint(endpoint)}`);
+  const json = (await res.json()) as {
+    result?: unknown;
+    error?: { message?: string; code?: number };
+  };
+  if (json.error) {
+    throw new Error(
+      `${shortEndpoint(endpoint)}: ${json.error.message ?? `RPC error ${json.error.code ?? ''}`}`,
+    );
+  }
+  if (!json.result) throw new Error(`${shortEndpoint(endpoint)}: empty result`);
+  return json.result as ParsedTokenAccounts;
+}
+
+async function withRawFetchFallback<T>(
+  fn: (endpoint: string) => Promise<T>,
+): Promise<{ result: T; endpoint: string }> {
+  const perEndpointError: string[] = [];
+  for (const endpoint of RPC_ENDPOINTS) {
+    let lastErr: unknown = null;
+    for (let attempt = 1; attempt <= RPC_ATTEMPTS_PER_ENDPOINT; attempt++) {
+      try {
+        const result = await Promise.race([
+          fn(endpoint),
+          sleep(RPC_ATTEMPT_TIMEOUT_MS).then(() => {
+            throw new Error(`timeout after ${RPC_ATTEMPT_TIMEOUT_MS / 1000}s`);
+          }),
+        ]);
+        return { result, endpoint };
+      } catch (e) {
+        lastErr = e;
+        if (attempt < RPC_ATTEMPTS_PER_ENDPOINT) await sleep(RPC_RETRY_DELAY_MS * attempt);
+      }
+    }
+    perEndpointError.push(`${shortEndpoint(endpoint)}: ${errText(lastErr)}`);
+  }
+  throw new Error(`All RPC endpoints failed — ${perEndpointError.join(' | ')}`);
 }
 
 async function withRpcFallback<T>(fn: (conn: Connection) => Promise<T>): Promise<{ result: T; endpoint: string }> {
@@ -169,10 +239,11 @@ export async function fetchPortfolio(
   let tokenAccountsError: string | undefined;
   try {
     onPhase?.('Reading token accounts from Solana mainnet…');
-    const res = await withRpcFallback(async (conn) => {
+    // v4.3: raw fetch, not web3.js (see note above fetchTokenAccountsRaw).
+    const res = await withRawFetchFallback(async (endpoint) => {
       const [std, t22] = await Promise.all([
-        conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID }),
-        conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM_ID }),
+        fetchTokenAccountsRaw(endpoint, owner, TOKEN_PROGRAM_ID),
+        fetchTokenAccountsRaw(endpoint, owner, TOKEN_2022_PROGRAM_ID),
       ]);
       return { std, t22 };
     });
