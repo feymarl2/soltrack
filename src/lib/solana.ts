@@ -14,6 +14,11 @@ export const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9
 export const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 
 const RPC_ENDPOINTS = [
+  // Cloudflare Worker relay (free tier, deployed 2026-12-11 17:42 WIB,
+  // verified live: GET info 200, POST getHealth {"result":"ok"}, CORS *).
+  // Worker calls PublicNode server-side — no browser Origin block, no
+  // phone-network block. PublicNode hosts stay as fallbacks.
+  'https://soltrack-rpc.ferimarliadi9.workers.dev',
   'https://solana-rpc.publicnode.com',
   'https://solana.publicnode.com',
 ];

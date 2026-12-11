@@ -9,7 +9,10 @@ import './index.css';
 import App from './App.tsx';
 
 function Root() {
-  const endpoint = 'https://api.mainnet-beta.solana.com';
+  // Wallet-adapter connection goes through the same free Cloudflare
+  // Worker relay — api.mainnet-beta.solana.com returns 403 on every
+  // browser-Origin request, so the wallet connection would fail too.
+  const endpoint = 'https://soltrack-rpc.ferimarliadi9.workers.dev';
   const wallets = useMemo(
     () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
     [],
