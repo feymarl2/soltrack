@@ -58,3 +58,21 @@ Phone app (HTTPS) → **tunnel URL** → sandbox relay → mainnet-beta / Public
   GenesysGo (endpoint gone), dRPC (Solana not on free plan), 1RPC (no
   Solana), Blast public (unreachable), Solscan v1 (404), Alchemy demo key
   (429 shared-key exhausted).
+
+## Phone retest — app v3 FAILED (2026-12-11 20:04 WIB)
+Device-browser task, whale address, 3 attempts: 2x error "Could not reach the
+Solana network from this browser right now", 1x hang >3 min on "Reading SOL
+balance + token accounts…". No balance, no tokens, no USD shown. New bundle
+was loaded (hard refresh). Likely cause: the phone cannot reach the
+trycloudflare.com tunnel URL (VM egress can't either), and the Worker alone
+cannot serve getTokenAccountsByOwner (PublicNode 403 + mainnet-beta IP block).
+Fix in flight: Worker v4 with a free Helius API key as first upstream (no
+tunnel needed). After v4 deploys: verify getTokenAccountsByOwner via Worker
+from the VM, then retest on the phone.
+
+## Worker v4 (Helius) — LIVE 2026-12-11 22:04 WIB
+- Helius free account (Google ferimarliadi9@gmail.com, Free plan, no card) + API key "soltrack" (mainnet, created 20:08 WIB). Key lives ONLY inside the Worker script — never in chat/memory/repo.
+- Worker soltrack-rpc active version **1aeea469** (deploy fixed 2 typos: `=== 'POST'` → `!== 'POST'`, `this.globalThis.fetch` → `globalThis.fetch`).
+- Upstreams: [Helius mainnet RPC, mainnet-beta, PublicNode x2], fall-through on any failure, 2 passes, 1.2s pause.
+- **VM verification 22:04 WIB:** getHealth ok; getTokenAccountsByOwner small wallet (ALjM…uuw2Kf) = 2 accounts; whale (9WzD…AWWM) = 2,846 accounts, no error, 2.8s. Worker now serves ALL methods.
+- **App reorder (same night):** RPC_ENDPOINTS now [Worker v4, tunnel, PublicNode x2]. Tunnel demoted to fallback — it hangs/unreachable from VM egress + bosqu's phone (app v3 retest 20:04 WIB hung >3 min), and withRpcFallback has NO per-attempt timeout (3 attempts x 1.5s/3s backoff per endpoint), so tunnel-first stalls the phone app before it ever reaches a working endpoint.

@@ -14,24 +14,22 @@ export const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9
 export const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 
 const RPC_ENDPOINTS = [
+  // Cloudflare Worker relay v4 (Helius upstream, deployed 2026-12-11
+  // 22:04 WIB, active 1aeea469, verified from VM: getTokenAccountsByOwner
+  // small wallet 2 accounts + whale 2,846 accounts, no error). Helius
+  // serves ALL methods from the Worker's own egress, so the Worker is
+  // first now — the tunnel below is only a fallback.
+  'https://soltrack-rpc.ferimarliadi9.workers.dev',
   // Sandbox relay via Cloudflare quick tunnel (live 2026-12-11 ~19:52 WIB):
   // Altare sandbox fey-home runs a tiny read-only relay (stdlib python,
   // /root/soltrack-relay.py) that forwards to mainnet-beta — the sandbox
-  // egress IP is NOT blocked by mainnet-beta, unlike the Worker's
-  // Cloudflare egress IP. Proven through the tunnel URL: small wallet 2
-  // token accounts, whale 2,846 accounts in 0.34s. The tunnel URL is a
-  // random trycloudflare.com address — it CHANGES if cloudflared
-  // restarts; update this line + RPC-CONFIG.md then. Worker stays as
-  // fallback (serves getBalance/getSignaturesForAddress fine; its
-  // getTokenAccountsByOwner is blocked at every upstream).
+  // egress IP is NOT blocked by mainnet-beta. Proven through the tunnel
+  // URL: small wallet 2 token accounts, whale 2,846 accounts in 0.34s.
+  // BUT the tunnel URL is a random trycloudflare.com address — it CHANGES
+  // if cloudflared restarts, and it is unreachable from the VM egress
+  // and apparently from bosqu's phone network too (app v3 retest failed
+  // 20:04 WIB, hang >3 min). Fallback only.
   'https://complicated-molecular-clarity-unlock.trycloudflare.com',
-  // Cloudflare Worker relay v3 (free tier, deployed 2026-12-11 19:43 WIB,
-  // active 86f5a654, verified live: GET info 200, POST getHealth ok).
-  // Worker calls PublicNode/mainnet-beta server-side — no browser Origin
-  // block — but BOTH block its egress IP for getTokenAccountsByOwner
-  // (PublicNode 403 "Request blocked", mainnet-beta 403 "Your IP or
-  // provider is blocked"), so it only covers balance/tx calls.
-  'https://soltrack-rpc.ferimarliadi9.workers.dev',
   'https://solana-rpc.publicnode.com',
   'https://solana.publicnode.com',
 ];
