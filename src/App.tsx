@@ -24,6 +24,24 @@ import Watchlist from './components/Watchlist';
 type ChartSel = 'SOL' | 'PORTFOLIO' | string; // string = token mint
 type ChartRange = 7 | 30;
 
+/** Turn a raw library/RPC error into plain language — never show error codes. */
+function friendlyError(e: unknown, fallback: string): string {
+  const msg = e instanceof Error ? e.message : '';
+  const lower = msg.toLowerCase();
+  if (
+    lower.includes('8100002') ||
+    lower.includes('transport') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('fetch failed') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('timeout')
+  ) {
+    return 'Could not reach the Solana network. Check your internet connection, then press Retry.';
+  }
+  return fallback;
+}
+
 export default function App() {
   const { publicKey, connected } = useWallet();
   const [input, setInput] = useState('');
@@ -78,7 +96,7 @@ export default function App() {
         })
         .catch((e: unknown) => {
           if (runId.current !== id) return;
-          setTxError(e instanceof Error ? e.message : 'Could not load transactions.');
+          setTxError(friendlyError(e, 'Could not load transactions.'));
         })
         .finally(() => {
           if (runId.current === id) setTxLoading(false);
@@ -88,9 +106,7 @@ export default function App() {
       setPortfolio(null);
       setTxs([]);
       setError(
-        e instanceof Error
-          ? `Could not load this wallet: ${e.message}`
-          : 'Could not load this wallet. The RPC may be busy — try Refresh.',
+        friendlyError(e, 'Could not load this wallet. The RPC may be busy — try Refresh.'),
       );
     } finally {
       if (runId.current === id) setLoading(false);

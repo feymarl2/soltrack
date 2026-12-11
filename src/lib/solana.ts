@@ -13,6 +13,17 @@ const RPC_ENDPOINTS = [
   'https://solana-rpc.publicnode.com',
 ];
 
+// Free keyless third-party RPCs were all tested dead from the VM 2026-12-11
+// (Ankr 403, OnFinality 429, GenesysGo HTML, Alchemy demo empty, dRPC
+// "not on free plan"), so these two stay. Flaky mobile networks get a
+// retry per endpoint instead.
+const RPC_ATTEMPTS_PER_ENDPOINT = 2;
+const RPC_RETRY_DELAY_MS = 1200;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 export interface Holding {
   mint: string;
   symbol: string;
@@ -41,12 +52,15 @@ export interface Portfolio {
 async function withRpcFallback<T>(fn: (conn: Connection) => Promise<T>): Promise<{ result: T; endpoint: string }> {
   let lastErr: unknown = null;
   for (const endpoint of RPC_ENDPOINTS) {
-    try {
-      const conn = new Connection(endpoint, 'confirmed');
-      const result = await fn(conn);
-      return { result, endpoint };
-    } catch (e) {
-      lastErr = e;
+    for (let attempt = 1; attempt <= RPC_ATTEMPTS_PER_ENDPOINT; attempt++) {
+      try {
+        const conn = new Connection(endpoint, 'confirmed');
+        const result = await fn(conn);
+        return { result, endpoint };
+      } catch (e) {
+        lastErr = e;
+        if (attempt < RPC_ATTEMPTS_PER_ENDPOINT) await sleep(RPC_RETRY_DELAY_MS);
+      }
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('All RPC endpoints failed');
