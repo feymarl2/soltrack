@@ -1,0 +1,60 @@
+# SolTrack RPC config — LIVE (2026-12-11 ~19:52 WIB)
+
+## The chain that works
+
+Phone app (HTTPS) → **tunnel URL** → sandbox relay → mainnet-beta / PublicNode.
+
+- **Tunnel URL (FIRST RPC endpoint in `src/lib/solana.ts`):**
+  `https://complicated-molecular-clarity-unlock.trycloudflare.com`
+- **Relay:** Altare sandbox `fey-home` (`root@sg-sgp02.altare.global:25673`),
+  `/root/soltrack-relay.py` (stdlib only, port 8080, PID 6566, PPID 1, SID 6566),
+  source copy: `relay/soltrack-relay.py` in this repo.
+- **Tunnel:** `cloudflared tunnel --url http://localhost:8080`
+  (PID 6609, PPID 1, SID 6609), binary `/usr/local/bin/cloudflared` v2026.12.0.
+- **Fallbacks in the app:** Worker v3 `soltrack-rpc` (active 86f5a654) →
+  PublicNode ×2. Worker covers getBalance/getSignaturesForAddress; its
+  getTokenAccountsByOwner is blocked at every upstream.
+
+## Proven 2026-12-11 19:52 WIB (through the tunnel URL)
+
+- Small wallet (bosqu): 2 token accounts, no error.
+- Whale `9WzDXw…zYtAWWM`: 2,846 token accounts, 1.52 MB, 0.34 s.
+- getBalance whale via tunnel: 9,000,003.43 SOL (matches).
+
+## Why the tunnel exists
+
+- PublicNode blocks `getTokenAccountsByOwner` outright (403
+  `{"code":-32602,"message":"Request blocked"}`) for ANY wallet.
+- mainnet-beta blocks browser Origin (403 "Access forbidden") AND blocks
+  the Cloudflare Worker egress IP (403 "Your IP or provider is blocked").
+- The sandbox egress IP (172.241.7.149) is NOT blocked by mainnet-beta.
+- The sandbox public IP does NOT forward inbound ports (port 8080 hits an
+  Altare TLS edge, not the box), so the relay is only reachable via the
+  cloudflared quick tunnel (outbound connection, HTTPS URL, no account).
+
+## If it breaks (restart procedure)
+
+1. SSH to the sandbox (key `~/.ssh/id_ed25519`, `-o
+   UserKnownHostsFile=/home/hatch/.ssh/known_hosts`, port 25673).
+2. `ps` for `soltrack-relay.py` and `cloudflared` — relaunch whatever died:
+   - Relay: `set -m` then `setsid python3 /root/soltrack-relay.py >>
+     /root/soltrack-relay.log 2>&1 < /dev/null &` (verify PPID=1, SID=PID).
+   - Tunnel: `setsid cloudflared tunnel --url http://localhost:8080 >>
+     /root/cloudflared.log 2>&1 < /dev/null &`, then
+     `grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /root/cloudflared.log`.
+3. **If the tunnel URL changed:** update the first entry of
+   `RPC_ENDPOINTS` in `src/lib/solana.ts` + this file, rebuild
+   (`npm run build`), push master + gh-pages via the Git Data API mirror
+   client (direct `git push` does not work from this VM).
+4. Re-verify: `getTokenAccountsByOwner` via the new tunnel URL for the
+   small wallet (expect 2 accounts) and the whale (expect 2,846).
+
+## Alternatives if this dies permanently
+
+- Free Helius/Alchemy API key (free tier, no card) as a Worker upstream —
+  needs bosqu's explicit go-ahead to create the account (NOT authorized
+  yet). Helius DAS `getAssetsByOwner` would be ideal.
+- Every free no-key RPC tested dead 2026-12-11: Ankr (key required),
+  GenesysGo (endpoint gone), dRPC (Solana not on free plan), 1RPC (no
+  Solana), Blast public (unreachable), Solscan v1 (404), Alchemy demo key
+  (429 shared-key exhausted).

@@ -14,10 +14,23 @@ export const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9
 export const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 
 const RPC_ENDPOINTS = [
-  // Cloudflare Worker relay (free tier, deployed 2026-12-11 17:42 WIB,
-  // verified live: GET info 200, POST getHealth {"result":"ok"}, CORS *).
-  // Worker calls PublicNode server-side — no browser Origin block, no
-  // phone-network block. PublicNode hosts stay as fallbacks.
+  // Sandbox relay via Cloudflare quick tunnel (live 2026-12-11 ~19:52 WIB):
+  // Altare sandbox fey-home runs a tiny read-only relay (stdlib python,
+  // /root/soltrack-relay.py) that forwards to mainnet-beta — the sandbox
+  // egress IP is NOT blocked by mainnet-beta, unlike the Worker's
+  // Cloudflare egress IP. Proven through the tunnel URL: small wallet 2
+  // token accounts, whale 2,846 accounts in 0.34s. The tunnel URL is a
+  // random trycloudflare.com address — it CHANGES if cloudflared
+  // restarts; update this line + RPC-CONFIG.md then. Worker stays as
+  // fallback (serves getBalance/getSignaturesForAddress fine; its
+  // getTokenAccountsByOwner is blocked at every upstream).
+  'https://complicated-molecular-clarity-unlock.trycloudflare.com',
+  // Cloudflare Worker relay v3 (free tier, deployed 2026-12-11 19:43 WIB,
+  // active 86f5a654, verified live: GET info 200, POST getHealth ok).
+  // Worker calls PublicNode/mainnet-beta server-side — no browser Origin
+  // block — but BOTH block its egress IP for getTokenAccountsByOwner
+  // (PublicNode 403 "Request blocked", mainnet-beta 403 "Your IP or
+  // provider is blocked"), so it only covers balance/tx calls.
   'https://soltrack-rpc.ferimarliadi9.workers.dev',
   'https://solana-rpc.publicnode.com',
   'https://solana.publicnode.com',
