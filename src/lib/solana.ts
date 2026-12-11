@@ -46,7 +46,7 @@ const RPC_ENDPOINTS = [
 // Build marker — bump on every deploy so a phone retest can prove which
 // bundle actually loaded (footer shows it). 2026-12-11 v4.1: Worker-first +
 // per-attempt timeout + split balance/token loading.
-export const BUILD_ID = 'v4.1-worker-first+timeout+split';
+export const BUILD_ID = 'v4.2-worker-first+timeout+split+token-err';
 
 const RPC_ATTEMPTS_PER_ENDPOINT = 3;
 const RPC_RETRY_DELAY_MS = 1500;
@@ -99,6 +99,10 @@ export interface Portfolio {
   // True when the token-account lists failed but the SOL balance loaded:
   // the portfolio then shows SOL only (holdings = [SOL]).
   tokenAccountsFailed?: boolean;
+  // The raw per-endpoint error from the failed token-account fetch
+  // (v4.2 diagnostic): shown in the banner so a phone retest can prove
+  // WHICH endpoint failed and how (429? timeout? 403?).
+  tokenAccountsError?: string;
 }
 
 async function withRpcFallback<T>(fn: (conn: Connection) => Promise<T>): Promise<{ result: T; endpoint: string }> {
@@ -162,6 +166,7 @@ export async function fetchPortfolio(
   let tokenAccountsStd: ParsedTokenAccounts | null = null;
   let tokenAccounts22: ParsedTokenAccounts | null = null;
   let tokenAccountsFailed = false;
+  let tokenAccountsError: string | undefined;
   try {
     onPhase?.('Reading token accounts from Solana mainnet…');
     const res = await withRpcFallback(async (conn) => {
@@ -173,10 +178,11 @@ export async function fetchPortfolio(
     });
     tokenAccountsStd = res.result.std;
     tokenAccounts22 = res.result.t22;
-  } catch {
+  } catch (e) {
     // Balance already in hand — return a SOL-only portfolio instead of
-    // failing the whole lookup.
+    // failing the whole lookup. Keep the raw error for the banner (v4.2).
     tokenAccountsFailed = true;
+    tokenAccountsError = e instanceof Error ? e.message : String(e);
   }
 
   const solBalance = Number(lamports) / LAMPORTS_PER_SOL;
@@ -253,6 +259,7 @@ export async function fetchPortfolio(
     fetchedAt: Date.now(),
     rpcEndpoint: endpoint,
     tokenAccountsFailed,
+    tokenAccountsError,
   };
 }
 
