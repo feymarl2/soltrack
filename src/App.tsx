@@ -37,7 +37,7 @@ function friendlyError(e: unknown, fallback: string): string {
     lower.includes('network request failed') ||
     lower.includes('timeout')
   ) {
-    return 'Could not reach the Solana network. Check your internet connection, then press Retry.';
+    return 'Could not reach the Solana network from this browser right now. Please press Retry — if it keeps failing, the public Solana endpoints may be unreachable on this network.';
   }
   return fallback;
 }

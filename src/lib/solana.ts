@@ -1,6 +1,11 @@
 // On-chain reads via Solana mainnet public RPC — free, no key.
-// Primary https://api.mainnet-beta.solana.com, fallback publicnode.
-// Verified live from the VM 2026-12-11 (getHealth "ok").
+// Endpoint record, tested from the VM with a browser Origin header 2026-12-11:
+// - api.mainnet-beta.solana.com: 403 "Access forbidden" on EVERY request
+//   carrying an Origin header = dead for ALL browsers. REMOVED.
+// - solana-rpc.publicnode.com + solana.publicnode.com: both 200 + CORS *.
+// Dead free alternatives: Ankr 403, OnFinality 429, GenesysGo HTML,
+// Alchemy demo empty, dRPC "not on free plan", BlockPI key, Lava empty,
+// Solscan v1 404, Blockchair IP-blacklisted, SolanaFM 502.
 
 import { Connection, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { fetchPrices, WSOL_MINT, type TokenPrice } from './prices';
@@ -9,8 +14,8 @@ export const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9
 export const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 
 const RPC_ENDPOINTS = [
-  'https://api.mainnet-beta.solana.com',
   'https://solana-rpc.publicnode.com',
+  'https://solana.publicnode.com',
 ];
 
 // Free keyless third-party RPCs were all tested dead from the VM 2026-12-11
