@@ -27,8 +27,13 @@ const RPC_ENDPOINTS = [
 // (Ankr 403, OnFinality 429, GenesysGo HTML, Alchemy demo empty, dRPC
 // "not on free plan"), so these two stay. Flaky mobile networks get a
 // retry per endpoint instead.
-const RPC_ATTEMPTS_PER_ENDPOINT = 2;
-const RPC_RETRY_DELAY_MS = 1200;
+// 2026-12-11 18:33 WIB: the Worker relay itself gets HTTP 429 from
+// PublicNode on ~4/5 calls (shared Cloudflare egress IP is throttled),
+// so the app gives the Worker 3 attempts with growing backoff before
+// falling through to the direct hosts (which are blocked on the user's
+// network anyway).
+const RPC_ATTEMPTS_PER_ENDPOINT = 3;
+const RPC_RETRY_DELAY_MS = 1500;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -69,7 +74,7 @@ async function withRpcFallback<T>(fn: (conn: Connection) => Promise<T>): Promise
         return { result, endpoint };
       } catch (e) {
         lastErr = e;
-        if (attempt < RPC_ATTEMPTS_PER_ENDPOINT) await sleep(RPC_RETRY_DELAY_MS);
+        if (attempt < RPC_ATTEMPTS_PER_ENDPOINT) await sleep(RPC_RETRY_DELAY_MS * attempt);
       }
     }
   }
