@@ -76,3 +76,11 @@ from the VM, then retest on the phone.
 - Upstreams: [Helius mainnet RPC, mainnet-beta, PublicNode x2], fall-through on any failure, 2 passes, 1.2s pause.
 - **VM verification 22:04 WIB:** getHealth ok; getTokenAccountsByOwner small wallet (ALjM…uuw2Kf) = 2 accounts; whale (9WzD…AWWM) = 2,846 accounts, no error, 2.8s. Worker now serves ALL methods.
 - **App reorder (same night):** RPC_ENDPOINTS now [Worker v4, tunnel, PublicNode x2]. Tunnel demoted to fallback — it hangs/unreachable from VM egress + bosqu's phone (app v3 retest 20:04 WIB hung >3 min), and withRpcFallback has NO per-attempt timeout (3 attempts x 1.5s/3s backoff per endpoint), so tunnel-first stalls the phone app before it ever reaches a working endpoint.
+
+## App v4.1 — resilience fixes, 2026-12-11 ~22:30 WIB (after 22:20 phone retest FAILED fast)
+- Retest cache-busting (?v=2219, whale, 22:20 WIB): BUKAN hang — error merah "Could not reach the Solana network" dalam 60 dtk. Sementara diag HP 22:11–22:18 WIB membuktikan RPC dari HP SEMUA OK (Worker token accounts 1,8 dtk; app-pattern 3 parallel 0,8 dtk), dan VM membuktikan pola web3.js persis app OK (2.846 SPL + 365 T22, 9,2 dtk) + Worker + tunnel sama-sama hidup (tunnel getHealth 200 0,39 dtk). Jadi kegagalan app di HP TIDAK bisa dijelaskan dari server — tersangka: bundle lama dari cache (tidak terkonfirmasi) atau fase harga sesudah RPC.
+- Perbaikan v4.1 (fallback step 2 yang sudah disetujui bosqu):
+  1. BUILD_ID di footer ("v4.1-worker-first+timeout+split" + urutan RPC) — retest berikutnya BISA membuktikan bundle mana yang termuat.
+  2. Timeout 20 dtk per attempt di withRpcFallback (Promise.race) — hang jadi error cepat, bukan >3 mnt.
+  3. Error detail per endpoint (hostname + pesan, mis. "soltrack-rpc...: timeout after 20s") ditampilkan di bawah pesan ramah — kegagalan berikutnya langsung ketahuan biangnya.
+  4. Split loading: saldo diambil sendiri dulu; kalau daftar token gagal, portfolio tetap tampil SOL-only + banner peringatan (bukan gagal total).

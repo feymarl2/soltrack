@@ -43,11 +43,34 @@ const RPC_ENDPOINTS = [
 // so the app gives the Worker 3 attempts with growing backoff before
 // falling through to the direct hosts (which are blocked on the user's
 // network anyway).
+// Build marker — bump on every deploy so a phone retest can prove which
+// bundle actually loaded (footer shows it). 2026-12-11 v4.1: Worker-first +
+// per-attempt timeout + split balance/token loading.
+export const BUILD_ID = 'v4.1-worker-first+timeout+split';
+
 const RPC_ATTEMPTS_PER_ENDPOINT = 3;
 const RPC_RETRY_DELAY_MS = 1500;
+// A single RPC attempt must never hang forever: the tunnel endpoint can
+// stall silently on some mobile networks (app v3 retest hung >3 min).
+// 20s per attempt bounds a full sweep to ~3 min worst case; in practice
+// the Worker answers in <3s.
+const RPC_ATTEMPT_TIMEOUT_MS = 20000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function shortEndpoint(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+function errText(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.length > 120 ? m.slice(0, 120) : m;
 }
 
 export interface Holding {
@@ -73,23 +96,33 @@ export interface Portfolio {
   unpricedCount: number;
   fetchedAt: number;
   rpcEndpoint: string;
+  // True when the token-account lists failed but the SOL balance loaded:
+  // the portfolio then shows SOL only (holdings = [SOL]).
+  tokenAccountsFailed?: boolean;
 }
 
 async function withRpcFallback<T>(fn: (conn: Connection) => Promise<T>): Promise<{ result: T; endpoint: string }> {
-  let lastErr: unknown = null;
+  const perEndpointError: string[] = [];
   for (const endpoint of RPC_ENDPOINTS) {
+    let lastErr: unknown = null;
     for (let attempt = 1; attempt <= RPC_ATTEMPTS_PER_ENDPOINT; attempt++) {
       try {
         const conn = new Connection(endpoint, 'confirmed');
-        const result = await fn(conn);
+        const result = await Promise.race([
+          fn(conn),
+          sleep(RPC_ATTEMPT_TIMEOUT_MS).then(() => {
+            throw new Error(`timeout after ${RPC_ATTEMPT_TIMEOUT_MS / 1000}s`);
+          }),
+        ]);
         return { result, endpoint };
       } catch (e) {
         lastErr = e;
         if (attempt < RPC_ATTEMPTS_PER_ENDPOINT) await sleep(RPC_RETRY_DELAY_MS * attempt);
       }
     }
+    perEndpointError.push(`${shortEndpoint(endpoint)}: ${errText(lastErr)}`);
   }
-  throw lastErr instanceof Error ? lastErr : new Error('All RPC endpoints failed');
+  throw new Error(`All RPC endpoints failed — ${perEndpointError.join(' | ')}`);
 }
 
 interface RawTokenHolding {
@@ -110,22 +143,47 @@ export function isValidAddress(value: string): boolean {
 export async function fetchPortfolio(
   address: string,
   onPriceProgress?: (doneChunks: number, totalChunks: number) => void,
+  onPhase?: (phase: string) => void,
 ): Promise<Portfolio> {
   const owner = new PublicKey(address.trim());
 
-  const { result, endpoint } = await withRpcFallback(async (conn) => {
-    const [lamports, tokenAccountsStd, tokenAccounts22] = await Promise.all([
-      conn.getBalance(owner),
-      conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID }),
-      conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM_ID }),
-    ]);
-    return { lamports, tokenAccountsStd, tokenAccounts22 };
-  });
+  // Split loading: the SOL balance is fetched on its own first, so it shows
+  // even if the (much heavier) token-account lists fail. The 22:20 WIB
+  // phone retest proved the failure mode: balance + token lists in one
+  // Promise.all meant one failing call hid the balance too.
+  onPhase?.('Reading SOL balance from Solana mainnet…');
+  const { result: lamports, endpoint } = await withRpcFallback((conn) =>
+    conn.getBalance(owner),
+  );
 
-  const solBalance = Number(result.lamports) / LAMPORTS_PER_SOL;
+  type ParsedTokenAccounts = Awaited<
+    ReturnType<Connection['getParsedTokenAccountsByOwner']>
+  >;
+  let tokenAccountsStd: ParsedTokenAccounts | null = null;
+  let tokenAccounts22: ParsedTokenAccounts | null = null;
+  let tokenAccountsFailed = false;
+  try {
+    onPhase?.('Reading token accounts from Solana mainnet…');
+    const res = await withRpcFallback(async (conn) => {
+      const [std, t22] = await Promise.all([
+        conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID }),
+        conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM_ID }),
+      ]);
+      return { std, t22 };
+    });
+    tokenAccountsStd = res.result.std;
+    tokenAccounts22 = res.result.t22;
+  } catch {
+    // Balance already in hand — return a SOL-only portfolio instead of
+    // failing the whole lookup.
+    tokenAccountsFailed = true;
+  }
+
+  const solBalance = Number(lamports) / LAMPORTS_PER_SOL;
 
   const raw: RawTokenHolding[] = [];
-  for (const resp of [result.tokenAccountsStd, result.tokenAccounts22]) {
+  for (const resp of [tokenAccountsStd, tokenAccounts22]) {
+    if (!resp) continue;
     for (const { account } of resp.value) {
       const info = account.data.parsed?.info;
       const ta = info?.tokenAmount;
@@ -194,6 +252,7 @@ export async function fetchPortfolio(
     unpricedCount: holdings.length - pricedCount,
     fetchedAt: Date.now(),
     rpcEndpoint: endpoint,
+    tokenAccountsFailed,
   };
 }
 
